@@ -1,0 +1,47 @@
+version: "3.9"
+services:
+  api:
+    build: ./server
+    container_name: echopost_api
+    env_file: [.env]
+    command: uvicorn app.main:app --host 0.0.0.0 --port ${APP_PORT:-8081}
+    depends_on: [db, redis]
+    ports: ["${HOST_PORT:-8081}:${APP_PORT:-8081}"]
+    volumes: ["./server:/app"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  worker:
+    build: ./server
+    container_name: echopost_worker
+    env_file: [.env]
+    command: celery -A app.agent.tasks worker --loglevel=INFO --concurrency=2
+    depends_on: [api, redis]
+    volumes: ["./server:/app"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  beat:
+    build: ./server
+    container_name: echopost_beat
+    env_file: [.env]
+    command: celery -A app.agent.tasks beat --loglevel=INFO
+    depends_on: [api, redis]
+    volumes: ["./server:/app"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  db:
+    image: arm64v8/postgres:16-alpine
+    container_name: echopost_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    ports: ["5436:5432"]   # avoids clashes
+
+  redis:
+    image: arm64v8/redis:7
+    container_name: echopost_redis
+    ports: ["6386:6379"]
+
+volumes:
+  pgdata:
